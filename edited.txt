@@ -3564,17 +3564,37 @@ function MystrixHub.Functions.AutoEngineStart()
         local slow = F.Budget(1) < 1 and 1.5 or 1
         if st.Acc < (st.Phase and 0.04 or 0.12) * slow then return end
         st.Acc = 0
+        local now = os.clock()
+        if st.Phase then
+            st.PhaseAt = st.PhaseAt or now
+            if now - st.PhaseAt > 4 then
+                pcall(function() if st.Binding then st.Binding:Fire(false) end end)
+                F.ReleaseAllBindings()
+                st.Phase = nil
+                st.LockFamily = nil
+                st.PhaseAt = nil
+                MystrixHub.TrickActive = false
+                MystrixHub.TrickLock = nil
+                MystrixHub.ShotNext = now
+                st.Next = now + 0.3
+                return
+            end
+        else
+            st.PhaseAt = nil
+        end
         local S, T = getgenv().MystrixAutoShoot, getgenv().MystrixAutoTricks
         if not st.Phase and not (S.Enabled or T.Enabled) then return end
         local ok, err = pcall(F.AutoTick, st)
         if not ok then
             F.Debug("error: " .. tostring(err))
-            if st.Phase == "air" then
-                pcall(function() st.Binding:Fire(false) end)
-                st.Phase = nil
-                MystrixHub.TrickActive = false
-                st.Next = os.clock() + 1
-            end
+            pcall(function() if st.Binding then st.Binding:Fire(false) end end)
+            F.ReleaseAllBindings()
+            st.Phase = nil
+            st.LockFamily = nil
+            st.PhaseAt = nil
+            MystrixHub.TrickActive = false
+            MystrixHub.TrickLock = nil
+            st.Next = now + 1
         end
     end)
     MystrixHub.ConnectionController.Insert(st.Conn)
@@ -5066,12 +5086,18 @@ function MystrixHub.Functions.InstallSilentAim()
                             local rok, newVel, newSpin = pcall(SA.Redirect, from, vel, spin, family)
                             if rok then
                                 if newVel then
-                                    SA.LastVel = newVel
-                                    SA.LastAt = os.clock()
-                                    vel = newVel
-                                    spin = newSpin or spin
-                                    local H = getgenv().MystrixHub
-                                    if H then H.ShotLast = nil end
+                                    local inFlat = math.sqrt(vel.X * vel.X + vel.Z * vel.Z)
+                                    local outFlat = math.sqrt(newVel.X * newVel.X + newVel.Z * newVel.Z)
+                                    local inMag = vel.Magnitude
+                                    local outMag = newVel.Magnitude
+                                    if outFlat >= math.max(inFlat * 0.55, 8) and outMag >= inMag * 0.6 then
+                                        SA.LastVel = newVel
+                                        SA.LastAt = os.clock()
+                                        vel = newVel
+                                        spin = newSpin or spin
+                                        local H = getgenv().MystrixHub
+                                        if H then H.ShotLast = nil end
+                                    end
                                 end
                             else
                                 SA.LastError = tostring(newVel)
