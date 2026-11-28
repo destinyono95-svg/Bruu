@@ -6715,4 +6715,43 @@ MystrixHub.UIController.Tabs.Settings = SettingsTab
 
 Window:BuildSettings(SettingsTab)
 task.spawn(MystrixHub.Functions.CapabilityReport)
+
+task.spawn(function()
+    while MystrixHub and getgenv().MystrixHub == MystrixHub do
+        task.wait(20)
+        local function cap(t, limit)
+            if type(t) ~= "table" then return end
+            local n = 0
+            for _ in pairs(t) do n += 1 end
+            if n > limit then table.clear(t) end
+        end
+        cap(MystrixHub.ShotSeeds, 120)
+        cap(MystrixHub.ShotCache, 40)
+        cap(MystrixHub.ShotCursor, 40)
+        cap(MystrixHub.PreviewCache, 16)
+        cap(MystrixHub.KeeperTouchCache, 24)
+        MystrixHub.ShotHint = nil
+        MystrixHub.MannequinSnap = nil
+        MystrixHub.GoalCache = nil
+        MystrixHub.KeeperGoalCache = nil
+        MystrixHub.GuardGoal = nil
+        MystrixHub.ShotEnvCache = nil
+        MystrixHub.PausedChar = nil
+        MystrixHub.PausedValue = nil
+        if MystrixHub.ConnectionController and MystrixHub.ConnectionController.Connections then
+            local list = MystrixHub.ConnectionController.Connections
+            local j = 0
+            for i = 1, #list do
+                local c = list[i]
+                local alive = true
+                if type(c) == "table" and c.Connected == false then alive = false end
+                if alive then
+                    j += 1
+                    list[j] = c
+                end
+            end
+            for k = j + 1, #list do list[k] = nil end
+        end
+    end
+end)
 return Window
