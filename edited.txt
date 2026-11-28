@@ -1977,7 +1977,15 @@ getgenv().MystrixKeeperBody.Enabled = false
 
 MystrixHub.BodySlots = {
     Chest = "Torso", Pelvis = "Torso", Head = "Torso", Hair = "Torso",
-    LeftUpperArm = "Arm", RightUpperArm = "Arm", LeftForearm = "Arm", RightForearm = "Arm", LeftHand = "Arm", RightHand = "Arm",
+    Torso = "Torso", UpperTorso = "Torso", LowerTorso = "Torso", HumanoidRootPart = "Torso",
+    Root = "Torso", Body = "Torso", Neck = "Torso", Face = "Torso",
+    LeftUpperArm = "Arm", RightUpperArm = "Arm", LeftForearm = "Arm", RightForearm = "Arm",
+    LeftLowerArm = "Arm", RightLowerArm = "Arm", LeftHand = "Arm", RightHand = "Arm",
+    LeftArm = "Arm", RightArm = "Arm", LeftShoulder = "Arm", RightShoulder = "Arm",
+    LeftWrist = "Arm", RightWrist = "Arm", LeftElbow = "Arm", RightElbow = "Arm",
+    LeftUpperLeg = "Torso", RightUpperLeg = "Torso", LeftLowerLeg = "Torso", RightLowerLeg = "Torso",
+    LeftFoot = "Torso", RightFoot = "Torso", LeftLeg = "Torso", RightLeg = "Torso",
+    LeftThigh = "Torso", RightThigh = "Torso", LeftShin = "Torso", RightShin = "Torso",
 }
 
 function MystrixHub.Functions.KeeperDiveDirect(char, kind, vec)
@@ -2201,9 +2209,9 @@ function MystrixHub.Functions.ApplyKeeperBody()
     KH.GATHER_REACH = c.GATHER_REACH + B.Torso * 0.8
     KH.GATHER_HIGH = c.GATHER_HIGH + B.Torso
     if B.Catch then
-        KH.CATCH_EASY = 400
-        KH.CATCH_SPEED = 600
-        for _, name in ipairs({ "Pelvis", "Head" }) do
+        KH.CATCH_EASY = 9999
+        KH.CATCH_SPEED = 9999
+        for _, name in ipairs({ "Pelvis", "Head", "Chest", "LeftHand", "RightHand", "LeftForearm", "RightForearm", "LeftLowerArm", "RightLowerArm", "UpperTorso", "LowerTorso", "HumanoidRootPart", "LeftUpperArm", "RightUpperArm" }) do
             if KH.CATCH_PARTS[name] == nil then
                 KH.CATCH_PARTS[name] = true
                 saved.Added[name] = true
@@ -2249,13 +2257,22 @@ function MystrixHub.Functions.StartKeeperBody()
         local base = orig and orig(part) or 0
         local cfg = getgenv().MystrixKeeperBody
         if not cfg.Enabled then return base end
+        local char = LocalPlayer.Character
+        if not char then return base end
         local model = part.Parent
-        if not model or model ~= LocalPlayer.Character then return base end
-        local slot = MystrixHub.BodySlots[part.Name]
-        if not slot or model:GetAttribute("Role") ~= "Goalkeeper" then return base end
+        if model ~= char then
+            if part:IsDescendantOf(char) then
+                model = char
+            else
+                return base
+            end
+        end
+        local slot = MystrixHub.BodySlots[part.Name] or "Torso"
         local state = model:GetAttribute("BodyState")
-        if state ~= nil and state ~= "Animated" and state ~= "Diving" then return base end
-        return math.max(base, slot == "Torso" and cfg.Torso or cfg.Arm)
+        if state ~= nil and state ~= "Animated" and state ~= "Diving" and state ~= "Recovered" then return base end
+        local pad = slot == "Torso" and cfg.Torso or cfg.Arm
+        if cfg.Catch then pad = pad + 0.6 end
+        return math.max(base, pad)
     end
     local saved = { Contacts = Contacts, Orig = orig, Wrapper = wrapper, KH = KH, Consts = {}, Added = {} }
     for _, k in ipairs({ "CATCH_EASY", "CATCH_SPEED", "SAVE_PAD", "GATHER_REACH", "GATHER_HIGH", "SMOTHER_REACH", "MEET_SLACK" }) do
@@ -2282,7 +2299,23 @@ function MystrixHub.Functions.KeeperDecide(plan, root, cm, now)
     if rem < -0.08 or rem > 1.6 or plan.speed < cfg.MinShotSpeed then return nil end
     local lat = hit.pos.Z - rp.Z
     local alat = math.abs(lat)
-    local hy = hit.pos.Y - goal.ground
+    local crossY = plan.cross and plan.cross.pos and plan.cross.pos.Y or hit.pos.Y
+    local hy = math.min(hit.pos.Y, crossY) - goal.ground
+    local path = plan.path
+    if type(path) == "table" then
+        local lineX = goal.x
+        local sign = goal.side
+        for _, e in ipairs(path) do
+            local p = e.pos
+            local depth = (lineX - p.X) * sign
+            if depth >= -2 and depth <= 4 then
+                local ph = p.Y - goal.ground
+                if ph < hy then hy = ph end
+            end
+            if depth > 4 then break end
+        end
+    end
+    local fast = plan.speed and plan.speed > 40
     local long = math.clamp(((plan.dist or 0) - 30) / 60, 0, 1) * cfg.LongAggr
     local torso = B.Enabled and B.Torso or 0
     local armPad = B.Enabled and B.Arm or 0
@@ -2297,11 +2330,11 @@ function MystrixHub.Functions.KeeperDecide(plan, root, cm, now)
         return F.KeeperRunDist(T, vz, top, accelT)
     end
     local canRun = runFn(math.max(rem - 0.1, 0))
-    if rem > 0.35 and alat <= standReach + canRun * 0.85 and hy <= standH then return nil end
+    if not fast and rem > 0.35 and alat <= standReach + canRun * 0.85 and hy <= standH then return nil end
     if hy > standH and hy <= standH + 3 and alat <= standReach + 0.6 + canRun * 0.5 then
         return "Jump", rem, 0.3 + cfg.Lead + cfg.Predive * 0.5, lat, Vector3.new(0, 0, sign)
     end
-    if alat > cfg.DiveRange then return nil end
+    if alat > cfg.DiveRange + (fast and 3 or 0) then return nil end
     local vec = F.KeeperDiveVector(plan, root, lat, hy)
     local need = alat / math.max(math.abs(vec.Z), 0.5)
     local arm = cfg.ArmReach + armPad + long * 1.2
@@ -6716,20 +6749,58 @@ MystrixHub.UIController.Tabs.Settings = SettingsTab
 Window:BuildSettings(SettingsTab)
 task.spawn(MystrixHub.Functions.CapabilityReport)
 
+MystrixHub.FreezeGuard = { Strikes = 0, Last = os.clock() }
+
 task.spawn(function()
     while MystrixHub and getgenv().MystrixHub == MystrixHub do
-        task.wait(20)
+        task.wait(1)
+        local now = os.clock()
+        local G = MystrixHub.FreezeGuard
+        local delta = now - G.Last
+        G.Last = now
+        if delta > 2.5 then
+            G.Strikes += 1
+            pcall(function()
+                for _, name in ipairs({ "MystrixKeeper", "MystrixGuard", "MystrixAutoDribble", "MystrixDribbleEvade", "MystrixBallKeep", "MystrixBallTracker", "MystrixBallReach", "MystrixAutoPickup", "MystrixAntiRagdoll", "MystrixRunSpeed", "MystrixViewEarly", "MystrixViewBegin", "MystrixViewEnd" }) do
+                    pcall(function() RunService:UnbindFromRenderStep(name) end)
+                end
+                MystrixHub.Functions.ReleaseAllBindings()
+                MystrixHub.TrickActive = false
+                MystrixHub.TrickLock = nil
+                MystrixHub.ShotNext = 0
+                collectgarbage("collect")
+                task.wait(0.5)
+                if getgenv().MystrixReach.Enabled then pcall(MystrixHub.Functions.StartBallReach) end
+                if getgenv().MystrixAutoPickup.Enabled then pcall(MystrixHub.Functions.StartAutoPickup) end
+                if getgenv().MystrixAutoDribble.Enabled then pcall(MystrixHub.Functions.StartAutoDribble) end
+                if getgenv().MystrixGuard.Enabled then pcall(MystrixHub.Functions.StartGuard) end
+                if getgenv().MystrixKeeper.Enabled then pcall(MystrixHub.Functions.StartKeeper) end
+                if getgenv().MystrixSprint.Infinite or (getgenv().MystrixSprint.Boost or 1) > 1 then pcall(MystrixHub.Functions.StartInfiniteSprint) end
+                if getgenv().MystrixAntiRagdoll.Enabled then pcall(MystrixHub.Functions.StartAntiRagdoll) end
+                if getgenv().MystrixTracker.Enabled then pcall(MystrixHub.Functions.StartBallTracker) end
+            end)
+        else
+            G.Strikes = math.max(G.Strikes - 1, 0)
+        end
+    end
+end)
+
+task.spawn(function()
+    while MystrixHub and getgenv().MystrixHub == MystrixHub do
+        task.wait(10)
         local function cap(t, limit)
             if type(t) ~= "table" then return end
             local n = 0
             for _ in pairs(t) do n += 1 end
             if n > limit then table.clear(t) end
         end
-        cap(MystrixHub.ShotSeeds, 120)
-        cap(MystrixHub.ShotCache, 40)
-        cap(MystrixHub.ShotCursor, 40)
-        cap(MystrixHub.PreviewCache, 16)
-        cap(MystrixHub.KeeperTouchCache, 24)
+        cap(MystrixHub.ShotSeeds, 60)
+        cap(MystrixHub.ShotCache, 20)
+        cap(MystrixHub.ShotCursor, 20)
+        cap(MystrixHub.PreviewCache, 8)
+        cap(MystrixHub.KeeperTouchCache, 12)
+        cap(MystrixHub.KeeperProfiles2, 8)
+        cap(MystrixHub.ClientModules, 20)
         MystrixHub.ShotHint = nil
         MystrixHub.MannequinSnap = nil
         MystrixHub.GoalCache = nil
@@ -6738,6 +6809,11 @@ task.spawn(function()
         MystrixHub.ShotEnvCache = nil
         MystrixHub.PausedChar = nil
         MystrixHub.PausedValue = nil
+        MystrixHub.ShotLast = nil
+        MystrixHub.BallRef = nil
+        MystrixHub.KeeperActionCache = nil
+        MystrixHub.GoalLineCache = nil
+        MystrixHub.KeeperGoalCache = nil
         if MystrixHub.ConnectionController and MystrixHub.ConnectionController.Connections then
             local list = MystrixHub.ConnectionController.Connections
             local j = 0
@@ -6752,6 +6828,14 @@ task.spawn(function()
             end
             for k = j + 1, #list do list[k] = nil end
         end
+        pcall(function()
+            if gcinfo then
+                local mb = gcinfo() / 1024
+                if mb > 512 then collectgarbage("collect") end
+            else
+                collectgarbage("step", 2048)
+            end
+        end)
     end
 end)
 return Window
